@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:encrypted_shared_preferences/encrypted_shared_preferences.dart';
 
 void main() {
   runApp(const MyApp());
@@ -43,10 +44,31 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> {
+  @override
+  void initState() {
+    super.initState();
+    _loadLoginInfo();
+  }
+
+  Future<void> _loadLoginInfo() async {
+    final username = await _prefs.getString('username');
+    final password = await _prefs.getString('password');
+    if (username != null && password != null && username.isNotEmpty && password.isNotEmpty) {
+      _loginFlag.text = username;
+      _passwordFlag.text = password;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Your saved login information has been loaded.')),
+        );
+      });
+    }
+  }
   final TextEditingController _loginFlag = TextEditingController();
   final TextEditingController _passwordFlag = TextEditingController();
 
-  var _imageSource = 'https://www.flaticon.com/free-icon/question-mark_5726470';
+  var _imageSource = '../assets/images/question-mark.png';
+
+  final EncryptedSharedPreferences _prefs = EncryptedSharedPreferences();
 
   @override
   Widget build(BuildContext context) {
@@ -77,18 +99,56 @@ class _LoginPageState extends State<LoginPage> {
             ),
             const SizedBox(height: 20),
             ElevatedButton(
-              onPressed: () {
+              onPressed: () async {
                 String password = _passwordFlag.text;
                 print('Password entered: $password');
                 if (password == 'QWERTY123') {
                   setState(() {
-                    _imageSource = 'https://www.flaticon.com/free-icon/idea_566461?term=light+bulb&page=1&position=23&origin=search&related_id=566461';
+                    _imageSource = '../assets/images/idea.png';
                   });
+                  //changes state after successful login.
+                  Navigator.pushReplacement(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) => MyHomePage(title: 'Flutter Demo Home Page'),
+                    ),
+                  );
                 } else if (password != 'ASDF') {
                   setState(() {
-                    _imageSource = 'https://www.flaticon.com/free-icon/stop_3477145?term=stop+sign&page=1&position=4&origin=search&related_id=3477145';
+                    _imageSource = '../assets/images/stop.png';
                   });
                 }
+
+                //alert popup 
+                showDialog(
+                  context: context,
+                  builder: (BuildContext context) {
+                    return AlertDialog(
+                      title: const Text('Save Login Information'),
+                      content: const Text('Would you like to save your username and password for next time you login?'),
+                      actions: [
+                        TextButton(
+                          onPressed: () async {
+                            //save credentials
+                            await _prefs.setString('username', _loginFlag.text);
+                            await _prefs.setString('password', _passwordFlag.text);
+                            Navigator.of(context).pop();
+                          },
+                          child: const Text('Yes'),
+                        ),
+                        TextButton(
+                          onPressed: () async {
+                            //do not save credentials
+                            await _prefs.remove('username');
+                            await _prefs.remove('password');
+                            Navigator.of(context).pop();
+                          },
+                          child: const Text('No'),
+                        ),
+                      ],
+                    );
+                  },
+                );
               },
               child: const Text('Login'),
             ),
@@ -104,7 +164,7 @@ class _LoginPageState extends State<LoginPage> {
                         : _imageSource.contains('stop')
                             ? 'Stop sign picture.'
                             : 'Login picture',
-                child: Image.network(
+                child: Image.asset(
                   _imageSource,
                   fit: BoxFit.contain,
                 ),
