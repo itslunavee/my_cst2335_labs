@@ -1,8 +1,305 @@
 import 'package:flutter/material.dart';
 import 'package:encrypted_shared_preferences/encrypted_shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+class UserRepository {
+  final EncryptedSharedPreferences _prefs = EncryptedSharedPreferences();
+
+  String username = '';
+  String password = '';
+  String firstName = '';
+  String lastName = '';
+  String phone = '';
+  String email = '';
+
+  Future<void> loadData() async {
+    try {
+      final u = await _prefs.getString('username');
+      final p = await _prefs.getString('password');
+      final f = await _prefs.getString('firstName');
+      final l = await _prefs.getString('lastName');
+      final ph = await _prefs.getString('phone');
+      final e = await _prefs.getString('email');
+
+      username = u; // values are empty string if not present
+      password = p;
+      firstName = f;
+      lastName = l;
+      phone = ph;
+      email = e;
+    } catch (e) {
+      // ignore errors for now
+    }
+  }
+
+  Future<void> saveData() async {
+    await _prefs.setString('username', username);
+    await _prefs.setString('password', password);
+    await _prefs.setString('firstName', firstName);
+    await _prefs.setString('lastName', lastName);
+    await _prefs.setString('phone', phone);
+    await _prefs.setString('email', email);
+  }
+
+  Future<void> clearData() async {
+    await _prefs.remove('username');
+    await _prefs.remove('password');
+    await _prefs.remove('firstName');
+    await _prefs.remove('lastName');
+    await _prefs.remove('phone');
+    await _prefs.remove('email');
+    username = '';
+    password = '';
+    firstName = '';
+    lastName = '';
+    phone = '';
+    email = '';
+  }
+}
 
 void main() {
   runApp(const MyApp());
+}
+
+class ProfilePage extends StatefulWidget {
+  final String loginName;
+  final UserRepository repo;
+  const ProfilePage({super.key, required this.loginName, required this.repo});
+
+  @override
+  State<ProfilePage> createState() => _ProfilePageState();
+}
+
+class _ProfilePageState extends State<ProfilePage> {
+  final TextEditingController _firstNameController = TextEditingController();
+  final TextEditingController _lastNameController = TextEditingController();
+  final TextEditingController _phoneController = TextEditingController();
+  final TextEditingController _emailController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    // populate controllers from repository (should already be loaded on login)
+    _firstNameController.text = widget.repo.firstName;
+    _lastNameController.text = widget.repo.lastName;
+    _phoneController.text = widget.repo.phone;
+    _emailController.text = widget.repo.email;
+
+    // save changes whenever the fields change
+    _firstNameController.addListener(() {
+      widget.repo.firstName = _firstNameController.text;
+      widget.repo.saveData();
+    });
+    _lastNameController.addListener(() {
+      widget.repo.lastName = _lastNameController.text;
+      widget.repo.saveData();
+    });
+    _phoneController.addListener(() {
+      widget.repo.phone = _phoneController.text;
+      widget.repo.saveData();
+    });
+    _emailController.addListener(() {
+      widget.repo.email = _emailController.text;
+      widget.repo.saveData();
+    });
+
+    // Show welcome SnackBar after the first frame
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Welcome Back ${widget.loginName}')),
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _firstNameController.dispose();
+    _lastNameController.dispose();
+    _phoneController.dispose();
+    _emailController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Profile')),
+      body: Padding(
+        padding: const EdgeInsets.all(16.0),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: _firstNameController,
+                decoration: const InputDecoration(labelText: 'First Name', border: OutlineInputBorder()),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _lastNameController,
+                decoration: const InputDecoration(labelText: 'Last Name', border: OutlineInputBorder()),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Flexible(
+                    child: TextField(
+                      controller: _phoneController,
+                      decoration: const InputDecoration(labelText: 'Phone Number', border: OutlineInputBorder()),
+                      keyboardType: TextInputType.phone,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton(
+                    onPressed: () async {
+                      final tel = _phoneController.text.trim();
+                      if (tel.isNotEmpty) {
+                        final uri = Uri.parse('tel:$tel');
+                        try {
+                          if (await canLaunchUrl(uri)) {
+                            await launchUrl(uri);
+                          } else {
+                            // show unsupported dialog
+                            showDialog<void>(
+                              context: context,
+                              builder: (context) => AlertDialog(
+                                title: const Text('Not supported'),
+                                content: const Text('Telephone calls are not supported on this device.'),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.of(context).pop(),
+                                    child: const Text('OK'),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          showDialog<void>(
+                            context: context,
+                            builder: (context) => AlertDialog(
+                              title: const Text('Error'),
+                              content: Text('Unable to start phone dialer: $e'),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.of(context).pop(),
+                                  child: const Text('OK'),
+                                ),
+                              ],
+                            ),
+                          );
+                        }
+                      }
+                    },
+                    child: const Icon(Icons.call),
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton(
+                    onPressed: () async {
+                      final tel = _phoneController.text.trim();
+                      if (tel.isNotEmpty) {
+                        final uri = Uri.parse('sms:$tel');
+                        try {
+                          if (await canLaunchUrl(uri)) {
+                            await launchUrl(uri);
+                          } else {
+                            showDialog<void>(
+                              context: context,
+                              builder: (context) => AlertDialog(
+                                title: const Text('Not supported'),
+                                content: const Text('SMS is not supported on this device.'),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.of(context).pop(),
+                                    child: const Text('OK'),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          showDialog<void>(
+                            context: context,
+                            builder: (context) => AlertDialog(
+                              title: const Text('Error'),
+                              content: Text('Unable to start SMS app: $e'),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.of(context).pop(),
+                                  child: const Text('OK'),
+                                ),
+                              ],
+                            ),
+                          );
+                        }
+                      }
+                    },
+                    child: const Icon(Icons.message),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Flexible(
+                    child: TextField(
+                      controller: _emailController,
+                      decoration: const InputDecoration(labelText: 'Email address', border: OutlineInputBorder()),
+                      keyboardType: TextInputType.emailAddress,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton(
+                    onPressed: () async {
+                      final email = _emailController.text.trim();
+                      if (email.isNotEmpty) {
+                        final uri = Uri(scheme: 'mailto', path: email);
+                        try {
+                          if (await canLaunchUrl(uri)) {
+                            // request an external application (works better for me bc i test in chrome)
+                            await launchUrl(uri, mode: LaunchMode.externalApplication);
+                          } else {
+                            showDialog<void>(
+                              context: context,
+                              builder: (context) => AlertDialog(
+                                title: const Text('Not supported'),
+                                content: const Text('Email is not supported on this device.'),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.of(context).pop(),
+                                    child: const Text('OK'),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          showDialog<void>(
+                            context: context,
+                            builder: (context) => AlertDialog(
+                              title: const Text('Error'),
+                              content: Text('Unable to start email app: $e'),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.of(context).pop(),
+                                  child: const Text('OK'),
+                                ),
+                              ],
+                            ),
+                          );
+                        }
+                      }
+                    },
+                    child: const Icon(Icons.mail),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class MyApp extends StatelessWidget {
@@ -44,6 +341,8 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> {
+  final UserRepository _repo = UserRepository();
+
   @override
   void initState() {
     super.initState();
@@ -51,11 +350,10 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> _loadLoginInfo() async {
-    final username = await _prefs.getString('username');
-    final password = await _prefs.getString('password');
-    if (username != null && password != null && username.isNotEmpty && password.isNotEmpty) {
-      _loginFlag.text = username;
-      _passwordFlag.text = password;
+    await _repo.loadData();
+    if (_repo.username.isNotEmpty && _repo.password.isNotEmpty) {
+      _loginFlag.text = _repo.username;
+      _passwordFlag.text = _repo.password;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Your saved login information has been loaded.')),
@@ -68,7 +366,6 @@ class _LoginPageState extends State<LoginPage> {
 
   var _imageSource = '../assets/images/question-mark.png';
 
-  final EncryptedSharedPreferences _prefs = EncryptedSharedPreferences();
 
   @override
   Widget build(BuildContext context) {
@@ -107,12 +404,12 @@ class _LoginPageState extends State<LoginPage> {
                     _imageSource = '../assets/images/idea.png';
                   });
                   //changes state after successful login.
-                  Navigator.pushReplacement(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => MyHomePage(title: 'Flutter Demo Home Page'),
-                    ),
-                  );
+                    Navigator.pushReplacement(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) => ProfilePage(loginName: _loginFlag.text, repo: _repo),
+                      ),
+                    );
                 } else if (password != 'ASDF') {
                   setState(() {
                     _imageSource = '../assets/images/stop.png';
@@ -129,18 +426,18 @@ class _LoginPageState extends State<LoginPage> {
                       actions: [
                         TextButton(
                           onPressed: () async {
-                            //save credentials
-                            await _prefs.setString('username', _loginFlag.text);
-                            await _prefs.setString('password', _passwordFlag.text);
+                            //save credentials via repository
+                            _repo.username = _loginFlag.text;
+                            _repo.password = _passwordFlag.text;
+                            await _repo.saveData();
                             Navigator.of(context).pop();
                           },
                           child: const Text('Yes'),
                         ),
                         TextButton(
                           onPressed: () async {
-                            //do not save credentials
-                            await _prefs.remove('username');
-                            await _prefs.remove('password');
+                            //do not save credentials - clear repository
+                            await _repo.clearData();
                             Navigator.of(context).pop();
                           },
                           child: const Text('No'),
