@@ -57,6 +57,124 @@ class UserRepository {
   }
 }
 
+
+Widget ListPage({String? name}) => _ListPageWidget(name: name);
+
+class _ListPageWidget extends StatefulWidget {
+  final String? name;
+  const _ListPageWidget({Key? key, this.name}) : super(key: key);
+
+  @override
+  State<_ListPageWidget> createState() => _ListPageWidgetState();
+}
+
+class _ListPageWidgetState extends State<_ListPageWidget> {
+  final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _qtyController = TextEditingController(text: '1');
+  final List<Map<String, dynamic>> _items = [];
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _qtyController.dispose();
+    super.dispose();
+  }
+
+  void _addItem() {
+    final name = _nameController.text.trim();
+    if (name.isEmpty) return;
+    final qty = int.tryParse(_qtyController.text.trim()) ?? 1;
+    setState(() {
+      _items.add({'name': name, 'qty': qty});
+      _nameController.clear();
+      _qtyController.text = '1';
+    });
+  }
+
+  void _removeAt(int idx) {
+    setState(() => _items.removeAt(idx));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Shopping List')),
+      body: Padding(
+        padding: const EdgeInsets.all(12.0),
+        child: Column(
+          children: [
+            // Welcome header
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12.0),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Welcome, ${widget.name != null && widget.name!.isNotEmpty ? widget.name! : 'guest'}',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+            ),
+
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _nameController,
+                    decoration: const InputDecoration(labelText: 'Item name', border: OutlineInputBorder()),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 90,
+                  child: TextField(
+                    controller: _qtyController,
+                    decoration: const InputDecoration(labelText: 'Qty', border: OutlineInputBorder()),
+                    keyboardType: TextInputType.number,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton(onPressed: _addItem, child: const Text('Add')),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: _items.isEmpty
+                  ? const Center(child: Text('There are no items in the list'))
+                  : ListView.separated(
+                      itemCount: _items.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (c, i) {
+                        final it = _items[i];
+                        return GestureDetector(
+                          onLongPress: () async {
+                            final ok = await showDialog<bool>(
+                              context: context,
+                              builder: (c2) => AlertDialog(
+                                title: const Text('Delete item'),
+                                content: Text('Delete "${it['name']}"?'),
+                                actions: [
+                                  TextButton(onPressed: () => Navigator.of(c2).pop(false), child: const Text('No')),
+                                  TextButton(onPressed: () => Navigator.of(c2).pop(true), child: const Text('Yes')),
+                                ],
+                              ),
+                            );
+                            if (ok == true) _removeAt(i);
+                          },
+                          child: ListTile(
+                            leading: Text('${i + 1}. ${it['name'] as String}'),
+                            trailing: Text('${it['qty'] as int}'),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 void main() {
   runApp(const MyApp());
 }
@@ -293,6 +411,13 @@ class _ProfilePageState extends State<ProfilePage> {
                     child: const Icon(Icons.mail),
                   ),
                 ],
+              ),
+              const SizedBox(height: 20),
+              ElevatedButton(
+                onPressed: () {
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => ListPage(name: widget.repo.firstName)));
+                },
+                child: const Text('Open Shopping List'),
               ),
             ],
           ),
