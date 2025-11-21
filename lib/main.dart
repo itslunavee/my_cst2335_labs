@@ -78,6 +78,9 @@ class _ListPageWidgetState extends State<_ListPageWidget> {
   AppDatabase? _database;
   ShoppingItemDao? _dao;
   List<ShoppingItem> _items = [];
+  ShoppingItem? _selectedItem; // Track the selected item
+  bool _showDetails = false; // Track whether to show details
+  final UserRepository _repo = UserRepository(); // Add UserRepository instance
 
   @override
   void dispose() {
@@ -92,6 +95,7 @@ class _ListPageWidgetState extends State<_ListPageWidget> {
   void initState() {
     super.initState();
     _initDb();
+    _repo.loadData(); // Load user data to get the first name
   }
 
   Future<void> _initDb() async {
@@ -148,79 +152,138 @@ class _ListPageWidgetState extends State<_ListPageWidget> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Shopping List')),
-      body: Padding(
-        padding: const EdgeInsets.all(12.0),
-        child: Column(
-          children: [
-            // Welcome header
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12.0),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'Welcome, ${widget.name != null && widget.name!.isNotEmpty ? widget.name! : 'guest'}',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-              ),
-            ),
+    final isWideScreen = MediaQuery.of(context).size.width > 600;
 
-            Row(
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_showDetails && !isWideScreen ? 'Item Details' : 'Shopping List'),
+        leading: _showDetails && !isWideScreen
+            ? IconButton(
+                icon: const Icon(Icons.close),
+                onPressed: () {
+                  setState(() {
+                    _showDetails = false;
+                  });
+                },
+              )
+            : null,
+      ),
+      body: isWideScreen
+          ? Row(
               children: [
                 Expanded(
-                  child: TextField(
-                    controller: _nameController,
-                    decoration: const InputDecoration(labelText: 'Item name', border: OutlineInputBorder()),
-                  ),
+                  flex: 2,
+                  child: _buildListView(),
                 ),
-                const SizedBox(width: 8),
-                SizedBox(
-                  width: 90,
-                  child: TextField(
-                    controller: _qtyController,
-                    decoration: const InputDecoration(labelText: 'Qty', border: OutlineInputBorder()),
-                    keyboardType: TextInputType.number,
+                if (_selectedItem != null)
+                  Expanded(
+                    flex: 1,
+                    child: _buildDetailsView(),
                   ),
-                ),
-                const SizedBox(width: 8),
-                ElevatedButton(onPressed: _addItem, child: const Text('Add')),
               ],
+            )
+          : _showDetails
+              ? _buildDetailsView()
+              : _buildListView(),
+    );
+  }
+
+  Widget _buildListView() {
+    return Padding(
+      padding: const EdgeInsets.all(12.0),
+      child: Column(
+        children: [
+          // Welcome header
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12.0),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Welcome, ${_repo.firstName.isNotEmpty ? _repo.firstName : 'guest'}',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
             ),
-            const SizedBox(height: 12),
-            Expanded(
-              child: _items.isEmpty
-                  ? const Center(child: Text('There are no items in the list'))
-                  : ListView.separated(
-                      itemCount: _items.length,
-                      separatorBuilder: (_, __) => const Divider(height: 1),
-                      itemBuilder: (c, i) {
-                        final it = _items[i];
-                        return GestureDetector(
-                          onLongPress: () async {
-                            final ok = await showDialog<bool>(
-                              context: context,
-                              builder: (c2) => AlertDialog(
-                                title: const Text('Delete item'),
-                                content: Text('Delete "${it.name}"?'),
-                                actions: [
-                                  TextButton(onPressed: () => Navigator.of(c2).pop(false), child: const Text('No')),
-                                  TextButton(onPressed: () => Navigator.of(c2).pop(true), child: const Text('Yes')),
-                                ],
-                              ),
-                            );
-                            if (ok == true) _removeAt(i);
-                          },
-                          child: ListTile(
-                            leading: Text('${i + 1}. ${it.name}'),
-                            trailing: Text('${it.quantity}'),
-                          ),
-                        );
-                      },
-                    ),
-            ),
-          ],
-        ),
+          ),
+
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _nameController,
+                  decoration: const InputDecoration(labelText: 'Item name', border: OutlineInputBorder()),
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 90,
+                child: TextField(
+                  controller: _qtyController,
+                  decoration: const InputDecoration(labelText: 'Qty', border: OutlineInputBorder()),
+                  keyboardType: TextInputType.number,
+                ),
+              ),
+              const SizedBox(width: 8),
+              ElevatedButton(onPressed: _addItem, child: const Text('Add')),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Expanded(
+            child: _items.isEmpty
+                ? const Center(child: Text('There are no items in the list'))
+                : ListView.separated(
+                    itemCount: _items.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (c, i) {
+                      final it = _items[i];
+                      return GestureDetector(
+                        onTap: () {
+                          setState(() {
+                            _selectedItem = it;
+                            _showDetails = true;
+                          });
+                        },
+                        onLongPress: () async {
+                          final ok = await showDialog<bool>(
+                            context: context,
+                            builder: (c2) => AlertDialog(
+                              title: const Text('Delete item'),
+                              content: Text('Delete "${it.name}"?'),
+                              actions: [
+                                TextButton(onPressed: () => Navigator.of(c2).pop(false), child: const Text('No')),
+                                TextButton(onPressed: () => Navigator.of(c2).pop(true), child: const Text('Yes')),
+                              ],
+                            ),
+                          );
+                          if (ok == true) _removeAt(i);
+                        },
+                        child: ListTile(
+                          leading: Text('${i + 1}. ${it.name}'),
+                          trailing: Text('${it.quantity}'),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDetailsView() {
+    return Container(
+      color: Colors.grey[200],
+      padding: const EdgeInsets.all(16.0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Item Details', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 16),
+          Text('Name: ${_selectedItem!.name}', style: Theme.of(context).textTheme.bodyLarge),
+          const SizedBox(height: 8),
+          Text('Quantity: ${_selectedItem!.quantity}', style: Theme.of(context).textTheme.bodyLarge),
+          const SizedBox(height: 8),
+          Text('ID: ${_selectedItem!.id}', style: Theme.of(context).textTheme.bodyLarge),
+        ],
       ),
     );
   }
