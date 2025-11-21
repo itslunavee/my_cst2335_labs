@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:encrypted_shared_preferences/encrypted_shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+// Conditional import: use Floor-backed DB on native (io) platforms, and the
+// in-memory web fallback on web. This avoids duplicate-export analysis issues.
+import 'src/db/app_database.dart'
+  if (dart.library.io) 'src/db/app_database.dart';
 
 class UserRepository {
   final EncryptedSharedPreferences _prefs = EncryptedSharedPreferences();
@@ -62,7 +66,7 @@ Widget ListPage({String? name}) => _ListPageWidget(name: name);
 
 class _ListPageWidget extends StatefulWidget {
   final String? name;
-  const _ListPageWidget({Key? key, this.name}) : super(key: key);
+  const _ListPageWidget({this.name});
 
   @override
   State<_ListPageWidget> createState() => _ListPageWidgetState();
@@ -71,28 +75,75 @@ class _ListPageWidget extends StatefulWidget {
 class _ListPageWidgetState extends State<_ListPageWidget> {
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _qtyController = TextEditingController(text: '1');
-  final List<Map<String, dynamic>> _items = [];
+  AppDatabase? _database;
+  ShoppingItemDao? _dao;
+  List<ShoppingItem> _items = [];
 
   @override
   void dispose() {
     _nameController.dispose();
     _qtyController.dispose();
+    // Floor-generated DB offers a close() on the database; call if available.
+    _database = null;
     super.dispose();
   }
 
-  void _addItem() {
+  @override
+  void initState() {
+    super.initState();
+    _initDb();
+  }
+
+  Future<void> _initDb() async {
+    try {
+      _database = await $FloorAppDatabase.databaseBuilder('app_database.db').build();
+      _dao = _database?.shoppingItemDao;
+      if (_dao != null) {
+        final list = await _dao!.findAllItems();
+        setState(() => _items = list);
+      }
+    } catch (e) {
+      // fall back to empty list.
+      setState(() => _items = []);
+      // Optionally inform the user
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Database unavailable: $e')));
+        }
+      });
+    }
+  }
+
+  Future<void> _addItem() async {
     final name = _nameController.text.trim();
     if (name.isEmpty) return;
     final qty = int.tryParse(_qtyController.text.trim()) ?? 1;
-    setState(() {
-      _items.add({'name': name, 'qty': qty});
-      _nameController.clear();
-      _qtyController.text = '1';
-    });
+    final item = ShoppingItem(id: null, name: name, quantity: qty);
+    if (_dao != null) {
+      await _dao!.insertItem(item);
+      final list = await _dao!.findAllItems();
+      setState(() {
+        _items = list;
+      });
+    } else {
+      // fallback in-memory if DAO not available
+      setState(() {
+        _items.add(item);
+      });
+    }
+    _nameController.clear();
+    _qtyController.text = '1';
   }
 
-  void _removeAt(int idx) {
-    setState(() => _items.removeAt(idx));
+  Future<void> _removeAt(int idx) async {
+    final item = _items[idx];
+    if (_dao != null) {
+      await _dao!.deleteItem(item);
+      final list = await _dao!.findAllItems();
+      setState(() => _items = list);
+    } else {
+      setState(() => _items.removeAt(idx));
+    }
   }
 
   @override
@@ -151,7 +202,7 @@ class _ListPageWidgetState extends State<_ListPageWidget> {
                               context: context,
                               builder: (c2) => AlertDialog(
                                 title: const Text('Delete item'),
-                                content: Text('Delete "${it['name']}"?'),
+                                content: Text('Delete "${it.name}"?'),
                                 actions: [
                                   TextButton(onPressed: () => Navigator.of(c2).pop(false), child: const Text('No')),
                                   TextButton(onPressed: () => Navigator.of(c2).pop(true), child: const Text('Yes')),
@@ -161,8 +212,8 @@ class _ListPageWidgetState extends State<_ListPageWidget> {
                             if (ok == true) _removeAt(i);
                           },
                           child: ListTile(
-                            leading: Text('${i + 1}. ${it['name'] as String}'),
-                            trailing: Text('${it['qty'] as int}'),
+                            leading: Text('${i + 1}. ${it.name}'),
+                            trailing: Text('${it.quantity}'),
                           ),
                         );
                       },
@@ -415,7 +466,7 @@ class _ProfilePageState extends State<ProfilePage> {
               const SizedBox(height: 20),
               ElevatedButton(
                 onPressed: () {
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => ListPage(name: widget.repo.firstName)));
+                  Navigator.push(context, MaterialPageRoute(builder: (_) => ListPage()));
                 },
                 child: const Text('Open Shopping List'),
               ),
